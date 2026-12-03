@@ -265,6 +265,10 @@ if (!isLoggedIn() || !isAdmin()) {
                             </a>
                         <?php endif; ?>
 
+                        <a title="Certificaciones de Notas, Grados PNF, PTF y Reportes" class="dropdown-item" href="../pnf_certificaciones/">
+                            <i class="fas fa-certificate fa-fw text-info"></i> Certificaciones y Grados PNF
+                        </a>
+
                             <?php if (tienePermiso('admin')): ?>
             <a title="Generar Constancias" class="dropdown-item" href="constancias.php">
                 <i class="fas fa-file-alt fa-fw"></i> Admicion y Control
