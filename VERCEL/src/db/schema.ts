@@ -332,3 +332,17 @@ export const coefStudents = sqliteTable('coef_students', {
   ira_historico: real('ira_historico').notNull(),
   payload_json: text('payload_json').notNull(),
 });
+
+/**
+ * Tabla: estudiante_carreras (Soporte Multi-Carrera / Segunda Carrera)
+ */
+export const estudianteCarreras = sqliteTable('estudiante_carreras', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  id_usuario: integer('id_usuario').notNull(),
+  id_carrera: integer('id_carrera').notNull(),
+  estado: text('estado').notNull().default('cursando'), // cursando | egresado_tsu | egresado_ing | retirado | cambiado
+  es_principal: integer('es_principal').notNull().default(1),
+  fecha_ingreso: text('fecha_ingreso'),
+  fecha_egreso: text('fecha_egreso'),
+  observaciones: text('observaciones'),
+});

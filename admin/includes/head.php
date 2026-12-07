@@ -301,12 +301,16 @@ $admin_url = $base_url . '/admin';
                             </a>
                         <?php endif; ?>
 
-                        <a title="Certificaciones de Notas, Grados PNF, PTF y Reportes" class="dropdown-item" href="../pnf_certificaciones/">
+                        <a title="Certificaciones de Notas, Grados PNF, PTF y Reportes" class="dropdown-item" href="<?= $base_url ?>/pnf_certificaciones/">
                             <i class="fas fa-certificate fa-fw text-info"></i> Certificaciones y Grados PNF
                         </a>
 
-                        <a title="Copiar Sección, Cambiar Carrera, Activar Alumno y Constancias Conducta/GTU" class="dropdown-item" href="<?= $admin_url ?>/acciones_rapidas.php">
-                            <i class="fas fa-bolt fa-fw text-warning"></i> Acciones Rápidas (Sección / Carrera / GTU)
+                        <a title="Copiar Sección, Cambiar Carrera, Segunda Carrera, Equivalencias y GTU" class="dropdown-item" href="<?= $admin_url ?>/acciones_rapidas.php">
+                            <i class="fas fa-bolt fa-fw text-warning"></i> Acciones Rápidas (Multi-Carrera / GTU)
+                        </a>
+
+                        <a title="Guía paso a paso del ciclo académico del período" class="dropdown-item" href="<?= $admin_url ?>/asistente_periodo.php">
+                            <i class="fas fa-magic fa-fw text-primary"></i> Asistente de Ciclo Académico
                         </a>
 
                             <?php if (tienePermiso('constancias')): ?>

@@ -93,6 +93,7 @@ const DDL_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS paralelos_ptf (cedula TEXT NOT NULL, pensum TEXT NOT NULL, cod_mat TEXT NOT NULL, marcado_en TEXT NOT NULL, PRIMARY KEY (cedula, pensum, cod_mat))`,
   `CREATE TABLE IF NOT EXISTS malla1_txc_notas (cedula TEXT NOT NULL, slot TEXT NOT NULL, nombre_uc TEXT NOT NULL, nota TEXT NOT NULL, lapso TEXT NOT NULL, seccion TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (cedula, slot))`,
   `CREATE TABLE IF NOT EXISTS coef_students (cedula TEXT NOT NULL, pensum TEXT NOT NULL, nivel TEXT NOT NULL, nombre TEXT NOT NULL, nucleo TEXT NOT NULL DEFAULT 'Núcleo COEF', max_lapso TEXT NOT NULL, uc_total INTEGER NOT NULL, ira_certificado REAL NOT NULL, ira_historico REAL NOT NULL, payload_json TEXT NOT NULL, PRIMARY KEY (cedula, pensum, nivel))`,
+  `CREATE TABLE IF NOT EXISTS estudiante_carreras (id INTEGER PRIMARY KEY, id_usuario INTEGER NOT NULL, id_carrera INTEGER NOT NULL, estado TEXT NOT NULL DEFAULT 'cursando', es_principal INTEGER NOT NULL DEFAULT 1, fecha_ingreso TEXT, fecha_egreso TEXT, observaciones TEXT, UNIQUE(id_usuario, id_carrera))`,
 ];
 
 const VIEW_AND_INDEX_STATEMENTS = [
@@ -221,6 +222,7 @@ async function main() {
   await streamMysqlToTurso('pnf_electivas', 'SELECT id, cod_ele, descrip2, pensum FROM pnf_electivas', 'INSERT OR REPLACE INTO pnf_electivas VALUES (?,?,?,?)', 4);
   await streamMysqlToTurso('pnf_lismat_mod_cxc', 'SELECT id, pensum, cod_mat, descrip2, creditos, aprobatori, semestre, trayecto, divicion, nota, cod_mat_libro_rector, cod_mat_ant, grado, electiva, pre1, pre2, pre3, pre4 FROM pnf_lismat_mod_cxc', 'INSERT OR REPLACE INTO pnf_lismat_mod_cxc VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', 18);
   await streamMysqlToTurso('pnf_cambio_carrera', 'SELECT id, cedula, nombre, sexo, fechanac, edad, tipingreso, ingreso, turno, fecha, hora, carrera_anterior, carrera_destino, usuario FROM pnf_cambio_carrera', 'INSERT OR REPLACE INTO pnf_cambio_carrera VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', 14);
+  await streamMysqlToTurso('estudiante_carreras', 'SELECT id, id_usuario, id_carrera, estado, es_principal, fecha_ingreso, fecha_egreso, observaciones FROM estudiante_carreras', 'INSERT OR REPLACE INTO estudiante_carreras VALUES (?,?,?,?,?,?,?,?)', 8);
 
   for (const stmt of VIEW_AND_INDEX_STATEMENTS) {
     await client.execute(stmt);

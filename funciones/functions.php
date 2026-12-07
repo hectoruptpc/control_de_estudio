@@ -7598,6 +7598,7 @@ function asignarEstudiantes($db, $seccion_id, $estudiantes) {
         // Activar o insertar nuevos estudiantes
         if (!empty($activar)) {
             activarEstudiantes($db, $seccion_id, $activar);
+            reactivarEstudiantesPorIds($db, $activar);
         }
         
         // Actualizar estado de la sección según el número de estudiantes
@@ -12212,7 +12213,11 @@ function inscribirAutomaticoPorReprobacionSuficiencia($estudiante_id, $id_materi
         $stmt = $db->prepare("INSERT INTO estudiante_materias (id_usuario, id_materia, id_seccion, id_periodo, estatus, fecha_inscripcion) VALUES (?, ?, NULL, ?, 'activo', NOW())");
         $stmt->bind_param("iii", $estudiante_id, $id_materia, $id_periodo);
     }
-    return $stmt->execute();
+    $ok = $stmt->execute();
+    if ($ok) {
+        reactivarEstudiantesPorIds($db, $estudiante_id);
+    }
+    return $ok;
 }
 
 /**
@@ -20098,6 +20103,9 @@ function inscribirEstudianteEnMateria($usuario_id, $id_materia, $id_seccion, $id
     $stmt->bind_param('iiii', $usuario_id, $id_materia, $id_seccion, $id_periodo);
     $result = $stmt->execute();
     $stmt->close();
+    if ($result) {
+        reactivarEstudiantesPorIds($db, $usuario_id);
+    }
     
     return $result;
 }
@@ -27775,4 +27783,168 @@ if (!function_exists('renderizarOpcionesMateriasPorTrayecto')) {
     }
 }
 
+/**
+ * Reactiva automáticamente a uno o varios estudiantes (users.status = 1)
+ * cuando se inscriben en una sección, materia o período.
+ * Solo afecta registros con estudiante = 1 que actualmente estén inactivos (status = 0).
+ *
+ * @param mysqli $db
+ * @param array|int $ids ID o lista de IDs de usuarios
+ * @return int Número de estudiantes reactivados
+ */
+function reactivarEstudiantesPorIds($db, $ids) {
+    if (!$db) {
+        return 0;
+    }
+    if (!is_array($ids)) {
+        $ids = [$ids];
+    }
+    $cleanIds = array_values(array_unique(array_filter(array_map('intval', $ids), function ($v) {
+        return $v > 0;
+    })));
+    if (empty($cleanIds)) {
+        return 0;
+    }
+    $in = implode(',', $cleanIds);
+    $sql = "UPDATE users SET status = 1 WHERE id IN ($in) AND estudiante = 1 AND status = 0";
+    if ($db->query($sql)) {
+        return (int)$db->affected_rows;
+    }
+    return 0;
+}
 
+/**
+ * Simula o ejecuta la desactivación automática (status = 0) de estudiantes
+ * que no registran actividad académica (ni inscripción en sección/materia ni notas)
+ * en los últimos N períodos académicos.
+ *
+ * Nunca desactiva cuentas con roles administrativos o docentes
+ * (admin, super_user, docente, gestion_director_carrera).
+ *
+ * @param mysqli $db
+ * @param int $ultimosNPeriodos Cantidad de períodos recientes a evaluar (1 = solo el más reciente/activo, 2 = últimos 2 períodos, etc.)
+ * @param bool $soloSimular Si es true solo calcula los conteos sin modificar la BD
+ * @return array Resumen con períodos evaluados, activos actuales, a desactivar y desactivados
+ */
+function depurarEstudiantesInactivosPorPeriodos($db, $ultimosNPeriodos = 1, $soloSimular = false) {
+    $ultimosNPeriodos = max(1, min(6, (int)$ultimosNPeriodos));
+
+    // Tomar el período activo (o el último si no hay activo) y los períodos inmediatamente anteriores
+    $idActivoRef = 0;
+    $resAct = $db->query("SELECT id_periodo FROM periodos_academicos WHERE activo = 1 ORDER BY id_periodo DESC LIMIT 1");
+    if ($resAct && $rAct = $resAct->fetch_assoc()) {
+        $idActivoRef = (int)$rAct['id_periodo'];
+    }
+    $whereRef = $idActivoRef > 0 ? "WHERE id_periodo <= {$idActivoRef}" : "";
+
+    $periodos = [];
+    $resP = $db->query("
+        SELECT id_periodo, nombre_periodo, activo
+        FROM periodos_academicos
+        {$whereRef}
+        ORDER BY activo DESC, id_periodo DESC
+        LIMIT {$ultimosNPeriodos}
+    ");
+    if ($resP) {
+        while ($row = $resP->fetch_assoc()) {
+            $periodos[] = $row;
+        }
+    }
+
+    if (empty($periodos)) {
+        return [
+            'ok' => false,
+            'mensaje' => 'No hay períodos académicos registrados para evaluar.',
+            'periodos' => [],
+            'activos_totales' => 0,
+            'con_actividad' => 0,
+            'sin_actividad' => 0,
+            'desactivados' => 0,
+        ];
+    }
+
+    $periodoIds = array_map(function ($p) {
+        return (int)$p['id_periodo'];
+    }, $periodos);
+    $inPeriodos = implode(',', $periodoIds);
+
+    // Filtro estricto: solo estudiantes puros activos (nunca admins/docentes/directores)
+    $whereSoloEstudiantes = "
+        u.estudiante = 1
+        AND COALESCE(u.admin, 0) = 0
+        AND COALESCE(u.super_user, 0) = 0
+        AND COALESCE(u.docente, 0) = 0
+        AND COALESCE(u.gestion_director_carrera, 0) = 0
+        AND u.status = 1
+    ";
+
+    $condicionActividad = "
+        EXISTS (
+            SELECT 1 FROM estudiante_seccion es
+            INNER JOIN secciones s ON s.id_seccion = es.id_seccion
+            WHERE es.id_usuario = u.id AND s.id_periodo IN ({$inPeriodos})
+        )
+        OR EXISTS (
+            SELECT 1 FROM estudiante_materias em
+            WHERE em.id_usuario = u.id AND em.id_periodo IN ({$inPeriodos})
+        )
+        OR EXISTS (
+            SELECT 1 FROM notas_definitivas nd
+            WHERE nd.id_usuario = u.id AND nd.id_periodo IN ({$inPeriodos})
+        )
+    ";
+
+    $activosTotales = 0;
+    $sinActividad = 0;
+
+    $rTot = $db->query("SELECT COUNT(*) AS c FROM users u WHERE {$whereSoloEstudiantes}");
+    if ($rTot && $row = $rTot->fetch_assoc()) {
+        $activosTotales = (int)$row['c'];
+    }
+
+    $rSin = $db->query("SELECT COUNT(*) AS c FROM users u WHERE {$whereSoloEstudiantes} AND NOT ({$condicionActividad})");
+    if ($rSin && $row = $rSin->fetch_assoc()) {
+        $sinActividad = (int)$row['c'];
+    }
+
+    $desactivados = 0;
+    if (!$soloSimular && $sinActividad > 0) {
+        $sqlUpd = "
+            UPDATE users u
+            SET u.status = 0
+            WHERE {$whereSoloEstudiantes}
+              AND NOT ({$condicionActividad})
+        ";
+        if ($db->query($sqlUpd)) {
+            $desactivados = (int)$db->affected_rows;
+            if (function_exists('registrarAuditoria')) {
+                try {
+                    registrarAuditoria(
+                        'UPDATE',
+                        'users',
+                        null,
+                        ['activos_antes' => $activosTotales],
+                        [
+                            'desactivados' => $desactivados,
+                            'ultimos_n_periodos' => $ultimosNPeriodos,
+                            'periodos_evaluados' => array_column($periodos, 'nombre_periodo'),
+                        ],
+                        'Estudiantes',
+                        'Depuración automática de estudiantes sin actividad en períodos recientes'
+                    );
+                } catch (Exception $e) {
+                    error_log('Error en auditoría depurarEstudiantesInactivosPorPeriodos: ' . $e->getMessage());
+                }
+            }
+        }
+    }
+
+    return [
+        'ok' => true,
+        'periodos' => $periodos,
+        'activos_totales' => $activosTotales,
+        'con_actividad' => max(0, $activosTotales - $sinActividad),
+        'sin_actividad' => $sinActividad,
+        'desactivados' => $desactivados,
+    ];
+}

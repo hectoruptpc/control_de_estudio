@@ -10,6 +10,67 @@ async function requireAdminSession() {
   return session;
 }
 
+async function depurarEstudiantesInactivos(ultimosNPeriodos = 1, soloSimular = true) {
+  const n = Math.max(1, Math.min(6, Number(ultimosNPeriodos) || 1));
+  const actRes = await client.execute(`SELECT id_periodo FROM periodos_academicos WHERE activo = 1 ORDER BY id_periodo DESC LIMIT 1`);
+  const idActivoRef = actRes.rows[0] ? Number(actRes.rows[0].id_periodo) : 0;
+  const whereRef = idActivoRef > 0 ? `WHERE id_periodo <= ${idActivoRef}` : '';
+
+  const perRes = await client.execute(`
+    SELECT id_periodo, nombre_periodo, activo
+    FROM periodos_academicos
+    ${whereRef}
+    ORDER BY activo DESC, id_periodo DESC
+    LIMIT ${n}
+  `);
+  const periodos = perRes.rows.map((r: any) => ({
+    id_periodo: Number(r.id_periodo),
+    nombre_periodo: String(r.nombre_periodo || ''),
+    activo: Number(r.activo) === 1,
+  }));
+  if (!periodos.length) {
+    return { ok: false, periodos: [], activos_totales: 0, con_actividad: 0, sin_actividad: 0, desactivados: 0 };
+  }
+
+  const inPer = periodos.map((p) => p.id_periodo).join(',');
+  const whereSoloEst = `
+    u.estudiante = 1
+    AND COALESCE(u.admin, 0) = 0
+    AND COALESCE(u.super_user, 0) = 0
+    AND COALESCE(u.docente, 0) = 0
+    AND COALESCE(u.gestion_director_carrera, 0) = 0
+    AND u.status = 1
+  `;
+  const condAct = `
+    EXISTS (SELECT 1 FROM estudiante_seccion es INNER JOIN secciones s ON s.id_seccion = es.id_seccion WHERE es.id_usuario = u.id AND s.id_periodo IN (${inPer}))
+    OR EXISTS (SELECT 1 FROM estudiante_materias em WHERE em.id_usuario = u.id AND em.id_periodo IN (${inPer}))
+    OR EXISTS (SELECT 1 FROM notas_definitivas nd WHERE nd.id_usuario = u.id AND nd.id_periodo IN (${inPer}))
+  `;
+
+  const [totRes, sinRes] = await Promise.all([
+    client.execute(`SELECT COUNT(*) AS c FROM users u WHERE ${whereSoloEst}`),
+    client.execute(`SELECT COUNT(*) AS c FROM users u WHERE ${whereSoloEst} AND NOT (${condAct})`),
+  ]);
+
+  const activos_totales = Number(totRes.rows[0]?.c || 0);
+  const sin_actividad = Number(sinRes.rows[0]?.c || 0);
+  let desactivados = 0;
+
+  if (!soloSimular && sin_actividad > 0) {
+    const upd = await client.execute(`UPDATE users SET status = 0 WHERE id IN (SELECT u.id FROM users u WHERE ${whereSoloEst} AND NOT (${condAct}))`);
+    desactivados = Number(upd.rowsAffected || 0);
+  }
+
+  return {
+    ok: true,
+    periodos,
+    activos_totales,
+    con_actividad: Math.max(0, activos_totales - sin_actividad),
+    sin_actividad,
+    desactivados,
+  };
+}
+
 export async function GET(req: NextRequest) {
   const session = await requireAdminSession();
   if (!session) {
@@ -18,9 +79,10 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const cedula = (searchParams.get('cedula') || '').trim();
+  const ultimosPeriodos = Math.max(1, Math.min(6, Number(searchParams.get('ultimos_periodos') || 1)));
 
   try {
-    const [seccionesRes, periodosRes, carrerasRes] = await Promise.all([
+    const [seccionesRes, periodosRes, carrerasRes, previewDepuracion] = await Promise.all([
       client.execute(`
         SELECT s.id_seccion, s.codigo_seccion, c.nombre_carrera, p.nombre_periodo,
                (SELECT COUNT(*) FROM estudiante_seccion es WHERE es.id_seccion = s.id_seccion) AS total_est
@@ -32,6 +94,7 @@ export async function GET(req: NextRequest) {
       `),
       client.execute(`SELECT id_periodo, nombre_periodo, activo FROM periodos_academicos ORDER BY nombre_periodo DESC LIMIT 100`),
       client.execute(`SELECT id_carrera, nombre_carrera, cod_pensum FROM carreras WHERE id_carrera > 0 AND activa = 1 ORDER BY nombre_carrera ASC`),
+      depurarEstudiantesInactivos(ultimosPeriodos, true),
     ]);
 
     let estudiante = null;
@@ -59,6 +122,7 @@ export async function GET(req: NextRequest) {
       secciones: seccionesRes.rows,
       periodos: periodosRes.rows,
       carreras: carrerasRes.rows,
+      previewDepuracion,
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Error interno';
@@ -124,10 +188,27 @@ export async function POST(req: NextRequest) {
         args: [idSeccionDestino, hoy, idSeccionOrigen],
       });
 
+      const reactRes = await client.execute({
+        sql: `UPDATE users SET status = 1 WHERE id IN (SELECT id_usuario FROM estudiante_seccion WHERE id_seccion = ?) AND estudiante = 1 AND status = 0`,
+        args: [idSeccionDestino],
+      });
+
       return NextResponse.json({
         ok: true,
-        message: `Sección ${codDestino} lista en el período destino. Estudiantes copiados: ${copyRes.rowsAffected}.`,
+        message: `Sección ${codDestino} lista en el período destino. Estudiantes copiados: ${copyRes.rowsAffected}${reactRes.rowsAffected > 0 ? ` (reactivados automáticamente: ${reactRes.rowsAffected})` : ''}.`,
         copiados: copyRes.rowsAffected,
+        reactivados: reactRes.rowsAffected,
+      });
+    }
+
+    if (accion === 'depurar_inactivos') {
+      const nPer = Math.max(1, Math.min(6, Number(body.ultimos_periodos || 1)));
+      const resDep = await depurarEstudiantesInactivos(nPer, false);
+      const listaP = resDep.periodos.map((p) => p.nombre_periodo).join(', ');
+      return NextResponse.json({
+        ok: true,
+        message: `Depuración completada (${listaP}). Desactivados: ${resDep.desactivados}. Permanecen activos: ${resDep.con_actividad}.`,
+        ...resDep,
       });
     }
 
@@ -188,6 +269,51 @@ export async function POST(req: NextRequest) {
         ok: true,
         message: `Carrera actualizada a ${String(newCar.nombre_carrera)}.`,
       });
+    }
+
+    if (accion === 'agregar_segunda_carrera') {
+      const idEstudiante = Number(body.id_estudiante || 0);
+      const segundaCarrera = Number(body.segunda_carrera || 0);
+      const hacerPrincipal = body.hacer_principal ? 1 : 0;
+      const obs = String(body.observaciones || 'Segunda carrera / Simultánea');
+      if (!idEstudiante || !segundaCarrera) {
+        return NextResponse.json({ error: 'Datos incompletos' }, { status: 400 });
+      }
+      if (hacerPrincipal) {
+        await client.execute({ sql: `UPDATE estudiante_carreras SET es_principal = 0 WHERE id_usuario = ?`, args: [idEstudiante] });
+        await client.execute({ sql: `UPDATE users SET carrera = ?, status = 1 WHERE id = ?`, args: [segundaCarrera, idEstudiante] });
+      }
+      const hoy = new Date().toISOString().slice(0, 10);
+      await client.execute({
+        sql: `INSERT INTO estudiante_carreras (id_usuario, id_carrera, estado, es_principal, fecha_ingreso, observaciones)
+              VALUES (?, ?, 'cursando', ?, ?, ?)
+              ON CONFLICT(id_usuario, id_carrera) DO UPDATE SET estado='cursando', es_principal=MAX(es_principal, excluded.es_principal), observaciones=excluded.observaciones`,
+        args: [idEstudiante, segundaCarrera, hacerPrincipal, hoy, obs],
+      });
+      return NextResponse.json({ ok: true, message: 'Segunda carrera registrada preservando el historial anterior.' });
+    }
+
+    if (accion === 'registrar_equivalencia') {
+      const idEstudiante = Number(body.id_estudiante || 0);
+      const idMateria = Number(body.id_materia || 0);
+      const idPeriodo = Number(body.id_periodo || 0);
+      const nota = Math.max(12, Math.min(20, Number(body.nota_equivalencia || 16)));
+      if (!idEstudiante || !idMateria || !idPeriodo) {
+        return NextResponse.json({ error: 'Datos de equivalencia incompletos' }, { status: 400 });
+      }
+      const mRes = await client.execute({
+        sql: `SELECT c.letra_carrera FROM materias m LEFT JOIN carreras c ON m.pensum_origen = c.cod_pensum WHERE m.id_materia = ? LIMIT 1`,
+        args: [idMateria],
+      });
+      const carLetra = String(mRes.rows[0]?.letra_carrera || '');
+      const notaTxt = String(Math.round(nota));
+      const nowIso = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      await client.execute({
+        sql: `INSERT INTO notas_definitivas (id_usuario, id_materia, id_periodo, id_docente, trayecto_0, trayecto_1, trayecto_2, trayecto_3, trayecto_4, nota_final, nota_texto, tipo_evaluacion, tipo_examen, acumulador, codigo_seccion, carrera_letra, origen, fecha_registro, id_admin_aprobador)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'equivalencia', 'E', ?, 'EQ', ?, 'sistema', ?, ?)`,
+        args: [idEstudiante, idMateria, idPeriodo, session.id, nota, nota, nota, nota, nota, nota, notaTxt, nota, carLetra, nowIso, session.id],
+      });
+      return NextResponse.json({ ok: true, message: `Equivalencia acreditada con nota ${notaTxt}.` });
     }
 
     if (accion === 'toggle_status') {

@@ -39,14 +39,22 @@ export default function AccionesRapidasPage() {
   const [secOrigen, setSecOrigen] = useState('');
   const [perDestino, setPerDestino] = useState('');
   const [nuevoCod, setNuevoCod] = useState('');
+  const [ultimosPeriodos, setUltimosPeriodos] = useState(1);
+  const [previewDep, setPreviewDep] = useState<{
+    periodos: { nombre_periodo: string }[];
+    activos_totales: number;
+    con_actividad: number;
+    sin_actividad: number;
+  } | null>(null);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
 
-  async function cargarCatalogos(ced = '') {
+  async function cargarCatalogos(ced = '', nPer = ultimosPeriodos) {
     setLoading(true);
     try {
-      const q = ced ? `?cedula=${encodeURIComponent(ced)}` : '';
-      const res = await fetch(`/api/acciones-rapidas${q}`);
+      const params = new URLSearchParams({ ultimos_periodos: String(nPer) });
+      if (ced) params.set('cedula', ced);
+      const res = await fetch(`/api/acciones-rapidas?${params.toString()}`);
       const data = await res.json();
       if (!res.ok) {
         setMsg({ type: 'err', text: data.error || 'Error cargando datos' });
@@ -55,6 +63,7 @@ export default function AccionesRapidasPage() {
       setSecciones(data.secciones || []);
       setPeriodos(data.periodos || []);
       setCarreras(data.carreras || []);
+      setPreviewDep(data.previewDepuracion || null);
       if (ced) {
         setEstudiante(data.estudiante || null);
         if (data.estudiante) {
@@ -86,11 +95,17 @@ export default function AccionesRapidasPage() {
         setMsg({ type: 'err', text: data.error || 'Error ejecutando operación' });
       } else {
         setMsg({ type: 'ok', text: data.message || 'Operación exitosa' });
-        await cargarCatalogos(refrescarCed ? cedula : '');
+        await cargarCatalogos(refrescarCed ? cedula : '', ultimosPeriodos);
       }
     } finally {
       setLoading(false);
     }
+  }
+
+  function formatCedula(raw: string) {
+    const clean = (raw || '').trim();
+    if (/^[VEve]-?/.test(clean)) return clean.replace(/^([VEve])-?/, (_, p) => `${p.toUpperCase()}-`);
+    return clean ? `V-${clean}` : 'N/A';
   }
 
   function imprimirConstancia(tipo: 'buena_conducta' | 'certificacion_gtu' | 'estudios') {
@@ -115,7 +130,7 @@ export default function AccionesRapidasPage() {
       <h2>${titulos[tipo]}</h2>
       <p>Quien suscribe, <strong>Dra. Zorangel E. Aponte Q.</strong>, titular de la cédula de identidad <strong>V-7.153.528</strong>, Jefa de Control de Estudios de la Universidad Politécnica Territorial de Puerto Cabello (UPTPC), hace constar por medio de la presente que el (la) Ciudadano (a):</p>
       <p class="center" style="font-size:18px;margin:20px 0;"><strong>${estudiante.nombre}</strong></p>
-      <p>Titular de la Cédula de Identidad <strong>${estudiante.idusuario}</strong>, estudiante del Programa Nacional de Formación en <strong>${estudiante.nombre_carrera || 'N/A'}</strong>, ${cuerpos[tipo]}</p>
+      <p>Titular de la Cédula de Identidad <strong>${formatCedula(estudiante.idusuario)}</strong>, estudiante del Programa Nacional de Formación en <strong>${estudiante.nombre_carrera || 'N/A'}</strong>, ${cuerpos[tipo]}</p>
       <p style="margin-top:32px;">Constancia que se expide a petición de parte interesada en Puerto Cabello, el ${hoy}.</p>
       <div class="firma">____________________________________<br><strong>Dra. Zorangel E. Aponte Q.</strong><br>Jefa de Control de Estudios — UPTPC</div>
       <div class="center" style="margin-top:30px;"><button onclick="window.print()" style="padding:8px 20px;font-size:14px;cursor:pointer;">Imprimir / Guardar PDF</button></div>
@@ -285,6 +300,72 @@ export default function AccionesRapidasPage() {
                 Copiar Sección y Estudiantes
               </button>
             </form>
+
+            {/* Cierre de Período: Depurar Estudiantes Sin Actividad */}
+            <div className="pt-4 border-t border-slate-200 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-bold text-amber-800 text-xs uppercase tracking-wide">
+                  Cierre de Período: Depurar Inactivos
+                </h3>
+                <select
+                  value={ultimosPeriodos}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setUltimosPeriodos(n);
+                    cargarCatalogos(cedula, n);
+                  }}
+                  className="px-2 py-1 text-xs border border-slate-300 rounded-md bg-white"
+                >
+                  <option value={1}>1 período (activo)</option>
+                  <option value={2}>2 períodos recientes</option>
+                  <option value={3}>3 períodos recientes</option>
+                </select>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Pasa a INACTIVO solo a estudiantes sin inscripciones ni notas recientes (nunca toca admins/docentes). Se reactivan solos al inscribirse.
+              </p>
+              {previewDep && (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
+                  <div className="text-[11px] text-slate-700">
+                    <strong>Evaluados:</strong> {previewDep.periodos.map((p) => p.nombre_periodo).join(', ')}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div>
+                      <div className="text-sm font-bold text-blue-700">{previewDep.activos_totales.toLocaleString()}</div>
+                      <div className="text-[10px] text-slate-500">Activos hoy</div>
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold text-emerald-700">{previewDep.con_actividad.toLocaleString()}</div>
+                      <div className="text-[10px] text-slate-500">Con actividad</div>
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold text-red-700">{previewDep.sin_actividad.toLocaleString()}</div>
+                      <div className="text-[10px] text-slate-500">A desactivar</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loading || previewDep.sin_actividad <= 0}
+                    onClick={() => {
+                      if (window.confirm(`¿Pasar a INACTIVO a ${previewDep.sin_actividad} estudiante(s) sin actividad?`)) {
+                        ejecutarPost({ accion: 'depurar_inactivos', ultimos_periodos: ultimosPeriodos });
+                      }
+                    }}
+                    className="w-full px-3 py-2 text-xs font-bold bg-amber-500 text-white rounded-lg hover:bg-amber-600 disabled:opacity-50"
+                  >
+                    {previewDep.sin_actividad > 0
+                      ? `Desactivar ${previewDep.sin_actividad.toLocaleString()} sin actividad`
+                      : 'Sin estudiantes por depurar'}
+                  </button>
+                </div>
+              )}
+              <Link
+                href="/carga-masiva"
+                className="block w-full text-center px-3 py-2 text-xs font-bold bg-emerald-600 text-white rounded-lg hover:bg-emerald-700"
+              >
+                Ir a Carga Masiva Inteligente (Excel / CSV) &rarr;
+              </Link>
+            </div>
           </div>
         </div>
       </div>

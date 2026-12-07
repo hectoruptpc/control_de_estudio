@@ -154,7 +154,7 @@ $infoTrayecto = function_exists('obtenerInfoTrayecto') ? obtenerInfoTrayecto($tr
 ];
 
 // Asignar variables de texto formateadas
-$cedula_estudiante = trim($estudiante['idusuario'] ?? '');
+$cedula_estudiante = preg_replace('/^[VEve]-?\s*/', '', trim($estudiante['idusuario'] ?? ''));
 $nombre_estudiante = mb_strtoupper(trim($estudiante['nombre'] ?? ''), 'UTF-8');
 $nombre_carrera = mb_strtoupper(trim($carrera['nombre_carrera'] ?? 'PROGRAMA NACIONAL DE FORMACIÓN'), 'UTF-8');
 $cod_carrera = mb_strtoupper(trim($carrera['cod_carrera'] ?? 'N/A'), 'UTF-8');
