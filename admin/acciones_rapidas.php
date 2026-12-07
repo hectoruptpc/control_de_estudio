@@ -298,6 +298,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $mensaje = $resDep['mensaje'] ?? 'No se pudo ejecutar la depuración.';
             $tipoMensaje = 'danger';
         }
+    } elseif ($accion === 'marcar_graduado') {
+        $idEst = intval($_POST['id_estudiante'] ?? 0);
+        $idCarGrad = intval($_POST['carrera_graduacion'] ?? 0);
+        $fechaGrad = trim($_POST['fecha_graduacion'] ?? date('Y-m-d'));
+        $nivelGrad = ($_POST['nivel_graduacion'] ?? 'egresado_tsu') === 'egresado_ing' ? 'egresado_ing' : 'egresado_tsu';
+        if ($idEst > 0 && $idCarGrad > 0) {
+            $chkG = $db->prepare("SELECT id FROM graduados WHERE id_usuario = ? AND (id_carrera = ? OR id_carrera IS NULL) LIMIT 1");
+            $chkG->bind_param("ii", $idEst, $idCarGrad);
+            $chkG->execute();
+            $gExist = $chkG->get_result()->fetch_assoc();
+            $chkG->close();
+
+            if ($gExist) {
+                $gid = (int)$gExist['id'];
+                $updG = $db->prepare("UPDATE graduados SET id_carrera = ?, fecha_graduacion = ?, estado = 'graduado', id_admin_graduacion = ? WHERE id = ?");
+                $updG->bind_param("isii", $idCarGrad, $fechaGrad, $adminId, $gid);
+                $updG->execute();
+                $updG->close();
+            } else {
+                $insG = $db->prepare("INSERT INTO graduados (id_usuario, id_carrera, fecha_graduacion, estado, id_admin_graduacion) VALUES (?, ?, ?, 'graduado', ?)");
+                $insG->bind_param("iisi", $idEst, $idCarGrad, $fechaGrad, $adminId);
+                $insG->execute();
+                $insG->close();
+            }
+
+            $updU = $db->prepare("UPDATE users SET fecha_graduacion = ? WHERE id = ?");
+            $updU->bind_param("si", $fechaGrad, $idEst);
+            $updU->execute();
+            $updU->close();
+
+            $updEc = $db->prepare("INSERT INTO estudiante_carreras (id_usuario, id_carrera, estado, es_principal, fecha_egreso) VALUES (?, ?, ?, 1, ?) ON DUPLICATE KEY UPDATE estado = VALUES(estado), fecha_egreso = VALUES(fecha_egreso)");
+            $updEc->bind_param("iiss", $idEst, $idCarGrad, $nivelGrad, $fechaGrad);
+            $updEc->execute();
+            $updEc->close();
+
+            if (function_exists('registrarAuditoria')) {
+                registrarAuditoria('UPDATE', 'graduados', $idEst, null, ['id_carrera' => $idCarGrad, 'fecha_graduacion' => $fechaGrad, 'nivel' => $nivelGrad], 'Acciones Rápidas', 'Estudiante marcado como Graduado / Egresado');
+            }
+            $mensaje = "Estudiante marcado como <strong>GRADUADO / EGRESADO</strong> (fecha: <strong>" . htmlspecialchars($fechaGrad) . "</strong>).";
+            $tipoMensaje = 'success';
+        }
     }
 }
 
@@ -533,6 +574,44 @@ include __DIR__ . '/../' . $perfilActual . '/includes/head.php';
                                                 <input type="number" name="nota_equivalencia" min="12" max="20" value="16" class="form-control" required>
                                                 <div class="input-group-append">
                                                     <button type="submit" class="btn btn-info font-weight-bold">Acreditar</button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+
+                            <!-- Marcar como Graduado / Egresado -->
+                            <div class="card border-secondary mt-3">
+                                <div class="card-body py-2 px-3">
+                                    <h6 class="font-weight-bold text-dark mb-2"><i class="fas fa-graduation-cap mr-1 text-success"></i>Marcar como Graduado / Egresado</h6>
+                                    <form method="POST" class="form-row align-items-end" onsubmit="return confirm('¿Confirmas registrar a este estudiante como GRADUADO / EGRESADO?');">
+                                        <input type="hidden" name="accion" value="marcar_graduado">
+                                        <input type="hidden" name="id_estudiante" value="<?= (int)$estudianteEncontrado['id'] ?>">
+                                        <input type="hidden" name="cedula" value="<?= htmlspecialchars($estudianteEncontrado['idusuario']) ?>">
+                                        <div class="col-md-5 mb-2">
+                                            <label class="small mb-0">Carrera:</label>
+                                            <select name="carrera_graduacion" class="form-control form-control-sm" required>
+                                                <?php foreach ($carreras as $c): ?>
+                                                    <option value="<?= (int)$c['id_carrera'] ?>" <?= ((int)$c['id_carrera'] === (int)$estudianteEncontrado['carrera']) ? 'selected' : '' ?>>
+                                                        <?= htmlspecialchars($c['nombre_carrera']) ?>
+                                                    </option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-3 mb-2">
+                                            <label class="small mb-0">Nivel:</label>
+                                            <select name="nivel_graduacion" class="form-control form-control-sm">
+                                                <option value="egresado_tsu">TSU</option>
+                                                <option value="egresado_ing">Ing. / Lic.</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-4 mb-2">
+                                            <label class="small mb-0">Fecha de Grado:</label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="date" name="fecha_graduacion" value="<?= date('Y-m-d') ?>" class="form-control" required>
+                                                <div class="input-group-append">
+                                                    <button type="submit" class="btn btn-success font-weight-bold">Graduar</button>
                                                 </div>
                                             </div>
                                         </div>

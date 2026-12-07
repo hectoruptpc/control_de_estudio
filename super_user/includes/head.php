@@ -259,12 +259,6 @@ if (!isLoggedIn() || !isAdmin()) {
                             <i class="fas fa-layer-group fa-fw text-warning"></i> Solicitudes Especiales (PER/INT/SUF/EXT)
                         </a>
 
-                        <?php if (tienePermiso('grado')): ?>
-                            <a title="Títulos y Relaciones con Materias" class="dropdown-item" href="grado.php">
-                                <i class="fas fa-graduation-cap fa-fw"></i> Grado
-                            </a>
-                        <?php endif; ?>
-
                         <a title="Certificaciones de Notas, Grados PNF, PTF y Reportes" class="dropdown-item" href="/control_de_estudio/pnf_certificaciones/">
                             <i class="fas fa-certificate fa-fw text-info"></i> Certificaciones y Grados PNF
                         </a>
