@@ -305,6 +305,10 @@ $admin_url = $base_url . '/admin';
                             <i class="fas fa-certificate fa-fw text-info"></i> Certificaciones y Grados PNF
                         </a>
 
+                        <a title="Copiar Sección, Cambiar Carrera, Activar Alumno y Constancias Conducta/GTU" class="dropdown-item" href="<?= $admin_url ?>/acciones_rapidas.php">
+                            <i class="fas fa-bolt fa-fw text-warning"></i> Acciones Rápidas (Sección / Carrera / GTU)
+                        </a>
+
                             <?php if (tienePermiso('constancias')): ?>
                         <a title="Generar Constancias" class="dropdown-item" href="<?= $admin_url ?>/constancias.php">
                             <i class="fas fa-file-alt fa-fw"></i> Admisión y Control
