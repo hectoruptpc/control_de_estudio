@@ -278,7 +278,8 @@ def _generate_ptf_certificate_pdf(
 
     # Totals box (528pt)
     st_tot = ParagraphStyle("ptot", fontName="Helvetica-Bold", fontSize=7.8, alignment=1)
-    ira_tot_str = f"{student['ira_historico']:.3f}".replace(".", ", ")
+    ira_pdf_val = min(student["ira_certificado"], student["ira_historico"])
+    ira_tot_str = f"{ira_pdf_val:.3f}".replace(".", ", ")
     tot_table = Table(
         [[
             Paragraph(f"Unidades de Créditos Cursadas y Aprobadas T.S.U.: {student['uc_total']}", st_tot),
@@ -542,11 +543,12 @@ def generate_certificate_pdf(
 
     # Totals box (520pt)
     st_tot = ParagraphStyle("tot", fontName="Helvetica", fontSize=7.5, alignment=1)
+    ira_pdf_val = min(student["ira_certificado"], student["ira_historico"])
     if student["nivel"] == "TSU":
         tot_table = Table(
             [
                 [Paragraph(f"Unidades de Créditos Cursadas y Aprobadas: {student['uc_total']}", st_tot)],
-                [Paragraph(f"Índice de Rendimiento Académico: {student['ira_historico']:.3f}", st_tot)],
+                [Paragraph(f"Índice de Rendimiento Académico: {ira_pdf_val:.3f}", st_tot)],
             ],
             colWidths=[520],
         )
@@ -565,7 +567,7 @@ def generate_certificate_pdf(
                     Paragraph(f"UC Total: {student['uc_total']}", st_tot),
                 ],
                 [
-                    Paragraph(f"Índice de Rendimiento Académico: {student['ira_historico']:.3f}", st_tot),
+                    Paragraph(f"Índice de Rendimiento Académico: {ira_pdf_val:.3f}", st_tot),
                     "",
                     "",
                 ],
@@ -754,7 +756,7 @@ def generate_grado_list_pdf(
                 Paragraph("MODALIDAD", st_th),
                 Paragraph("NÚCLEO", st_th),
                 Paragraph("UC", st_th),
-                Paragraph("IRA CERT.", st_th),
+                Paragraph("IRA", st_th),
             ]]
             for idx, r in enumerate(grp, 1):
                 nuc_txt = (r.get("nucleo") or "Núcleo Puerto Cabello").replace("Núcleo ", "")
@@ -792,7 +794,7 @@ def generate_grado_list_pdf(
             Paragraph("MODALIDAD", st_th),
             Paragraph("NÚCLEO", st_th),
             Paragraph("UC", st_th),
-            Paragraph("IRA CERT.", st_th),
+            Paragraph("IRA", st_th),
         ]]
         for idx, r in enumerate(items, 1):
             nuc_txt = (r.get("nucleo") or "Núcleo Puerto Cabello").replace("Núcleo ", "")
@@ -836,7 +838,7 @@ def generate_grado_list_pdf(
                 Paragraph("NÚCLEO", st_th),
                 Paragraph("ÚLT. LAPSO", st_th),
                 Paragraph("UC", st_th),
-                Paragraph("IRA CERT.", st_th),
+                Paragraph("IRA", st_th),
                 Paragraph("CONDICIÓN", st_th),
             ]]
             for idx, r in enumerate(rows, 1):

@@ -547,6 +547,7 @@ def _evaluate_ptf_student(
     else:
         ira_hist_sum = sum(all_numeric_grades)
         ira_hist_count = len(all_numeric_grades)
+    ira_certificado = ira_historico
 
     subj_by_key = {s["key"]: s for s in subjects}
     historial_desglosado = []
@@ -560,7 +561,11 @@ def _evaluate_ptf_student(
             obs = cm[1]
         num_val, is_ap = parse_grade(nota_str)
         s_info = subj_by_key.get(subject_key(cm))
-        min_p = 16 if (s_info and "PROYECTO SOCIO" in s_info["descrip2"].upper() and s_info["trayecto"] >= 1) else (s_info["aprobatori"] if s_info else 12)
+        is_mod_partial = bool(s_info and len(s_info.get("expected_modules") or []) > 1 and len(cm) >= 2 and cm[1] in ("1", "2", "3"))
+        if s_info and "PROYECTO SOCIO" in s_info["descrip2"].upper() and s_info["trayecto"] >= 1 and not is_mod_partial:
+            min_p = 10 if (pensum in ("MXC", "EXC", "TXC") and "2009-1" <= lapso < "2012-1") else 16
+        else:
+            min_p = 10 if (pensum in ("MXC", "EXC", "TXC") and "2009-1" <= lapso <= "2016-1") else (12 if is_mod_partial else (s_info["aprobatori"] if s_info else 12))
         if is_ap or (num_val is not None and num_val >= min_p):
             estado = "APROBADA"
         elif num_val is not None:
@@ -672,16 +677,18 @@ def evaluate_student(
         "SELECT 1 FROM solicitudes_grado WHERE cedula = ? AND pensum = ? AND nivel = ? LIMIT 1",
         (alu["cedula"], pensum, nivel),
     ).fetchone() is not None
-    if is_marked_grad:
-        filtered_rows = []
-        for nr in notas_rows:
-            cod_doc = nr["cod_doc"]
-            if cod_doc is None or cod_doc == 0:
-                nv, ap_flag = parse_grade((nr["nota"] or "").strip())
-                if not ap_flag and (nv is None or nv < 10):
-                    continue
-            filtered_rows.append(nr)
-        notas_rows = filtered_rows
+    filtered_rows = []
+    for nr in notas_rows:
+        cod_doc = nr["cod_doc"]
+        if cod_doc is None or cod_doc == 0:
+            nota_clean = (nr["nota"] or "").strip().upper()
+            nv, ap_flag = parse_grade(nota_clean)
+            if nota_clean in ("0", "") or nv == 0:
+                continue
+            if is_marked_grad and not ap_flag and (nv is None or nv < 10):
+                continue
+        filtered_rows.append(nr)
+    notas_rows = filtered_rows
 
     if cfg.get("tipo") == "PTF":
         return _evaluate_ptf_student(alu, notas_rows, pensum, nivel, pensum_cache)
@@ -1209,6 +1216,7 @@ def evaluate_student(
     else:
         ira_hist_sum = sum(all_numeric_grades)
         ira_hist_count = len(all_numeric_grades)
+    ira_certificado = ira_historico
 
     subj_by_key = {s["key"]: s for s in subjects}
     historial_desglosado = []
@@ -1222,7 +1230,11 @@ def evaluate_student(
             obs = cm[1]
         num_val, is_ap = parse_grade(nota_str)
         s_info = subj_by_key.get(subject_key(cm))
-        min_p = 16 if (s_info and "PROYECTO SOCIO" in s_info["descrip2"].upper() and s_info["trayecto"] >= 1) else (s_info["aprobatori"] if s_info else 12)
+        is_mod_partial = bool(s_info and len(s_info.get("expected_modules") or []) > 1 and len(cm) >= 2 and cm[1] in ("1", "2", "3"))
+        if s_info and "PROYECTO SOCIO" in s_info["descrip2"].upper() and s_info["trayecto"] >= 1 and not is_mod_partial:
+            min_p = 10 if (pensum in ("MXC", "EXC", "TXC") and "2009-1" <= lapso < "2012-1") else 16
+        else:
+            min_p = 10 if (pensum in ("MXC", "EXC", "TXC") and "2009-1" <= lapso <= "2016-1") else (12 if is_mod_partial else (s_info["aprobatori"] if s_info else 12))
         if is_ap or (num_val is not None and num_val >= min_p):
             estado = "APROBADA"
         elif num_val is not None:

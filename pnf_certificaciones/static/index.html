@@ -199,14 +199,13 @@
               <th>Núcleo</th>
               <th>Últ. Lapso</th>
               <th>UC</th>
-              <th>IRA Cert.</th>
-              <th>IRA Hist.</th>
+              <th>IRA</th>
               <th>Condición</th>
               <th>Acción</th>
             </tr>
           </thead>
           <tbody id="tbody">
-            <tr><td colspan="12" class="empty">Sin resultados cargados.</td></tr>
+            <tr><td colspan="11" class="empty">Sin resultados cargados.</td></tr>
           </tbody>
         </table>
       </div>
@@ -415,7 +414,6 @@
           <td>${nucBadge}</td>
           <td class="num">${r.max_lapso}</td>
           <td class="num">${r.uc_total}</td>
-          <td class="num">${r.ira_certificado.toFixed(3)}</td>
           <td class="num">${r.ira_historico.toFixed(3)}</td>
           <td><span class="badge">COMPLETO</span>${mencBadge}</td>
           <td style="white-space:nowrap;">
@@ -747,9 +745,8 @@
       const d = await res.json();
       document.getElementById('histTitle').textContent = `${d.cedula} — ${d.nombre} (${d.pensum} ${d.nivel})`;
       document.getElementById('histSummary').innerHTML =
-        `<strong>IRA Histórico (todas las cursadas, aprobadas + reprobadas + PER + T):</strong> ` +
-        `${d.ira_historico_sum} / ${d.ira_historico_count} = <strong>${d.ira_historico.toFixed(3)}</strong> &nbsp;|&nbsp; ` +
-        `<strong>IRA Certificado:</strong> ${d.ira_certificado.toFixed(3)}`;
+        `<strong>IRA (aprobadas + reprobadas, separado por salida):</strong> ` +
+        `${d.ira_historico_sum} / ${d.ira_historico_count} = <strong>${d.ira_historico.toFixed(3)}</strong>`;
 
       document.getElementById('histBody').innerHTML = (d.historial || []).map(h => {
         const bg = h.estado === 'REPROBADA' ? '#fef2f2' : (h.obs ? '#fffbeb' : '');
