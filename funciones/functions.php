@@ -25335,8 +25335,24 @@ function login(){
     }
     
     if (count($errors) == 0) {
-        // Buscar usuario sin aplicar hash a la contraseña aún
-        $query = "SELECT * FROM users WHERE (username='$username' OR email='$username') LIMIT 1";
+        // Buscar usuario por username, correo, idusuario o cédula numérica (acepta 30692052, V30692052, V-30692052, 8603527, V-08603527)
+        $conds = ["username='$username'", "email='$username'", "idusuario='$username'"];
+        $digitsLogin = preg_replace('/[^0-9]/', '', (string)$_POST['username']);
+        if ($digitsLogin !== '' && preg_match('/^[VEve]?-?\d{5,10}$/', trim((string)$_POST['username']))) {
+            $dClean = ltrim($digitsLogin, '0');
+            $dPad8 = str_pad($dClean, 8, '0', STR_PAD_LEFT);
+            $variantes = array_unique([
+                'V-' . $digitsLogin, 'V' . $digitsLogin, 'E-' . $digitsLogin, 'E' . $digitsLogin, $digitsLogin,
+                'V-' . $dClean, 'V' . $dClean, 'E-' . $dClean, 'E' . $dClean, $dClean,
+                'V-' . $dPad8, 'V' . $dPad8, 'E-' . $dPad8, 'E' . $dPad8,
+            ]);
+            $inList = implode(',', array_map(function ($v) use ($db) {
+                return "'" . mysqli_real_escape_string($db, $v) . "'";
+            }, $variantes));
+            $conds[] = "username IN ($inList)";
+            $conds[] = "idusuario IN ($inList)";
+        }
+        $query = "SELECT * FROM users WHERE (" . implode(' OR ', $conds) . ") LIMIT 1";
         $results = mysqli_query($db, $query);
 
         if (mysqli_num_rows($results) == 1) { // user found
